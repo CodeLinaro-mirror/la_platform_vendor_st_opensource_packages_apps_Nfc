@@ -79,6 +79,7 @@ import android.nfc.INfcCardEmulation;
 import android.nfc.INfcDta;
 import android.nfc.INfcFCardEmulation;
 import android.nfc.INfcTag;
+import com.st.android.nfc_extensions.ByteArray;
 import com.st.android.nfc_extensions.StConstants;
 import com.st.android.nfc_extensions.StApduServiceInfo;
 import com.st.android.nfc_extensions.NfcAdapterStExtensions;
@@ -450,8 +451,8 @@ public class NfcService implements DeviceHostListener {
 
     NativeNfcStExtensions mStExtensions;
     NativeNfcStDtaExtensions mStDtaExtensions;
-    byte[] techArrayConfigSave = new byte[4];
-    int modeBitmapSave;
+    byte[] mTechArrayConfigSave = new byte[4];
+    int mModeBitmapSave;
 
     int mPollDelay;
     boolean mNotifyDispatchFailed;
@@ -486,6 +487,8 @@ public class NfcService implements DeviceHostListener {
     private String mUsedFelicaRoute;
     private String mUsedAbTechRoute;
     private String mUsedScRoute;
+
+    private boolean mIsUnrecoverable = false;
 
     /* List of apps for which we don t send SAK=28 information but only 20
     in reader mode */
@@ -713,6 +716,8 @@ public class NfcService implements DeviceHostListener {
         if (DBG2) Log.d(TAG, "onESEUnrecoverableError()");
 
         sendMessageAtFront(NfcService.MSG_RESTART_NFC_SERVICE, null);
+
+        mIsUnrecoverable = true;
     }
 
     @Override
@@ -930,6 +935,8 @@ public class NfcService implements DeviceHostListener {
         mNfceeAccessControl = new NfceeAccessControl(mContext);
         mEeWakeLock =
                 mPowerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NfcService:mEeWakeLock");
+
+        mIsUnrecoverable = false;
 
         if (DBG2) Log.d(TAG, "Constructor(end)");
     }
@@ -1281,6 +1288,7 @@ public class NfcService implements DeviceHostListener {
 
             mPendingRoutingTableUpdate = false;
             mPendingPowerStateUpdate = false;
+            mIsUnrecoverable = false;
 
             synchronized (NfcService.this) {
                 mObjectMap.clear();
@@ -1370,7 +1378,11 @@ public class NfcService implements DeviceHostListener {
             WatchDogThread watchDog = new WatchDogThread("disableInternal", ROUTING_WATCHDOG_MS);
             watchDog.start();
 
-            mDeviceHost.disableDiscovery();
+            // Do not send unecessary commands if an unrecoverable error
+            // or buffer overflow has occured
+            if (!mIsUnrecoverable) {
+                mDeviceHost.disableDiscovery();
+            }
 
             if (mIsHceCapable) {
                 mCardEmulationManager.onNfcDisabled();
@@ -2503,11 +2515,11 @@ public class NfcService implements DeviceHostListener {
                 return;
             }
             synchronized (NfcService.this) {
-                if (!isNfcEnabled() && !privilegedCaller) {
-                    Log.e(TAG, "setReaderMode() called while NFC is not enabled.");
-                    return;
-                }
                 if (flags != 0) {
+                    if (!isNfcEnabled() && !privilegedCaller) {
+                        Log.e(TAG, "setReaderMode() called while NFC is not enabled.");
+                        return;
+                    }
                     try {
                         if (disablePolling) {
                             ReaderModeDeathRecipient pollingDisableDeathRecipient =
@@ -2536,10 +2548,12 @@ public class NfcService implements DeviceHostListener {
 
                         if (mPollingDisableDeathRecipients.size() == 0) {
                             mReaderModeParams = null;
-                            StopPresenceChecking(false);
-                            // if RAW mode was authorized, cancel it here.
-                            if (mNfcWalletAdapter != null) {
-                                mNfcWalletAdapter.rawRfAuth(0);
+                            if (isNfcEnabled()) {
+                                StopPresenceChecking(false);
+                                // if RAW mode was authorized, cancel it here.
+                                if (mNfcWalletAdapter != null) {
+                                    mNfcWalletAdapter.rawRfAuth(0);
+                                }
                             }
                         }
 
@@ -2974,21 +2988,57 @@ public class NfcService implements DeviceHostListener {
             mDeviceHost.stopforceRouting();
         }
 
-        public void sendPropSetConfig(int subSetId, int configId, byte[] param) {
+        public void sendPropSetConfig(int configSubSetId, int paramId, byte[] param) {
             if (isNfcEnabled() == false) {
                 Log.e(TAG, "NFC is not enabled, ignore");
                 return;
             }
-            mStExtensions.sendPropSetConfig(subSetId, configId, param, param.length);
+            mStExtensions.sendPropSetConfig(configSubSetId, paramId, param, param.length);
         }
 
-        public byte[] sendPropGetConfig(int subSetId, int configId) {
+        public void sendPropSetConfigs(
+                int[] configSubSetIds, int[] paramIds, List<ByteArray> params) {
+            if (isNfcEnabled() == false) {
+                Log.e(TAG, "NFC is not enabled, ignore");
+                return;
+            }
+            if ((configSubSetIds == null) || (paramIds == null) || (params == null)) {
+                Log.e(TAG, "Received null parameter");
+                return;
+            }
+            if ((configSubSetIds.length != paramIds.length) || (paramIds.length != params.size())) {
+                Log.e(TAG, "Received mismatched lists");
+                return;
+            }
+
+            synchronized (NfcService.this) {
+                int i;
+
+                /* stop discovery */
+                mDeviceHost.doSetMuteTech(true, true, true, false);
+
+                /* apply each parameter */
+                for (i = 0; i < configSubSetIds.length; i++) {
+                    /* call the method to apply this value */
+                    mStExtensions.sendPropSetConfig(
+                            configSubSetIds[i],
+                            paramIds[i],
+                            params.get(i).getByteArray(),
+                            params.get(i).getByteArray().length);
+                }
+
+                /* restart discovery */
+                mDeviceHost.doSetMuteTech(muteARequested, muteBRequested, muteFRequested, false);
+            }
+        }
+
+        public byte[] sendPropGetConfig(int configSubSetId, int paramId) {
             if (isNfcEnabled() == false) {
                 Log.e(TAG, "NFC is not enabled, ignore");
                 return null;
             }
             Log.d(TAG, "sendPropGetConfig() ");
-            return mStExtensions.sendPropGetConfig(subSetId, configId);
+            return mStExtensions.sendPropGetConfig(configSubSetId, paramId);
         }
 
         public byte[] sendPropTestCmd(int subCode, byte[] paramTx) {
@@ -3129,6 +3179,60 @@ public class NfcService implements DeviceHostListener {
                 // restore polling
                 mDeviceHost.doSetMuteTech(muteARequested, muteBRequested, muteFRequested, false);
             }
+        }
+
+        @Override
+        public void seteSeReaderMode(boolean start) {
+            Log.i(TAG, "seteSeReaderMode() - start: " + start);
+
+            if (isNfcEnabled() == false) {
+                Log.e(TAG, "seteSeReaderMode() - NFC is not enabled, ignore");
+                return;
+            }
+
+            if (mNfcSettingsAdapterService == null) {
+                mNfcSettingsAdapterService = new NfcSettingsAdapterService();
+            }
+
+            if (mNfcWalletAdapter == null) {
+                mNfcWalletAdapter = new NfcWalletAdapterService();
+            }
+
+            // Stop discovery
+            mDeviceHost.disableDiscovery();
+
+            // synchronized (NfcService.this) {
+            // Start an empty pollig loop
+            if (start) {
+                // Start an empty pollig loop
+                mNfcSettingsAdapterService.setModeFlag(
+                        NfcSettingsAdapter.MODE_READER, NfcSettingsAdapter.FLAG_OFF);
+                mNfcSettingsAdapterService.setModeFlag(
+                        NfcSettingsAdapter.MODE_P2P, NfcSettingsAdapter.FLAG_OFF);
+
+                // Force SWP power always on eSE
+                mNfcWalletAdapter.keepEseSwpActive(true);
+
+                // Mute all techs
+                mDeviceHost.doMuteAllTech(true);
+            } else {
+                // Restore
+                // Start an empty pollig loop
+                mNfcSettingsAdapterService.setModeFlag(
+                        NfcSettingsAdapter.MODE_READER, NfcSettingsAdapter.FLAG_ON);
+                mNfcSettingsAdapterService.setModeFlag(
+                        NfcSettingsAdapter.MODE_P2P, NfcSettingsAdapter.FLAG_ON);
+
+                // Force SWP power always on eSE
+                mNfcWalletAdapter.keepEseSwpActive(false);
+
+                // Mute all techs
+                mDeviceHost.doMuteAllTech(false);
+            }
+
+            // Restart discovery
+            applyRouting(true);
+            // }
         }
     }
 
@@ -4590,6 +4694,12 @@ public class NfcService implements DeviceHostListener {
         }
     }
 
+    boolean isNfcDisabled() {
+        synchronized (this) {
+            return mState == NfcAdapter.STATE_OFF;
+        }
+    }
+
     class WatchDogThread extends Thread {
         final Object mCancelWaiter = new Object();
         final int mTimeout;
@@ -4720,33 +4830,33 @@ public class NfcService implements DeviceHostListener {
         // Recompute discovery parameters based on screen state
         NfcDiscoveryParameters.Builder paramsBuilder = NfcDiscoveryParameters.newBuilder();
         // Polling
-        modeBitmapSave = mStExtensions.getRfConfiguration(techArrayConfigSave);
+        mModeBitmapSave = mStExtensions.getRfConfiguration(mTechArrayConfigSave);
 
         // By default, start full polling loop.
         // Adapt to current screen state/sub power state with CON_DISCOVERY_PARAM and
         // set_power_sub_state
-        if ((modeBitmapSave & 0x04) == 0x4) { // P2P Listen
+        if ((mModeBitmapSave & 0x04) == 0x4) { // P2P Listen
             if (DBG2) {
                 Log.d(
                         TAG,
                         "computeDiscoveryParameters() - setTechMask "
-                                + "techArrayConfigSave[3]: "
-                                + Integer.toHexString(techArrayConfigSave[3])); // P2P
+                                + "mTechArrayConfigSave[3]: "
+                                + Integer.toHexString(mTechArrayConfigSave[3])); // P2P
                 // Poll
             }
-            paramsBuilder.setTechMask(techArrayConfigSave[3]);
+            paramsBuilder.setTechMask(mTechArrayConfigSave[3]);
             paramsBuilder.setEnableP2p(mIsBeamCapable);
         }
 
-        if ((modeBitmapSave & 0x01) == 0x1) { // Reader
+        if ((mModeBitmapSave & 0x01) == 0x1) { // Reader
             if (DBG2) {
                 Log.d(
                         TAG,
                         "computeDiscoveryParameters() - setTechMask "
-                                + "techArrayConfigSave[0]: "
-                                + Integer.toHexString(techArrayConfigSave[0])); // Reader
+                                + "mTechArrayConfigSave[0]: "
+                                + Integer.toHexString(mTechArrayConfigSave[0])); // Reader
             }
-            paramsBuilder.setTechMask(techArrayConfigSave[0]);
+            paramsBuilder.setTechMask(mTechArrayConfigSave[0]);
         }
 
         // Check any special case where polling loop shall be adapted
@@ -4786,16 +4896,16 @@ public class NfcService implements DeviceHostListener {
                                 TAG,
                                 "computeDiscoveryParameters() - setTechMask NfcDiscoveryParameters"
                                         + ".NFC_POLL_DEFAULT");
-                    if ((modeBitmapSave & 0x04) == 0x4) { // P2P Listen
+                    if ((mModeBitmapSave & 0x04) == 0x4) { // P2P Listen
                         if (DBG2) {
                             Log.d(
                                     TAG,
                                     "computeDiscoveryParameters() - setTechMask "
-                                            + "techArrayConfigSave[3]: "
-                                            + Integer.toHexString(techArrayConfigSave[3])); // P2P
+                                            + "mTechArrayConfigSave[3]: "
+                                            + Integer.toHexString(mTechArrayConfigSave[3])); // P2P
                             // Poll
                         }
-                        paramsBuilder.setTechMask(techArrayConfigSave[3]);
+                        paramsBuilder.setTechMask(mTechArrayConfigSave[3]);
                         paramsBuilder.setEnableP2p(mIsBeamCapable);
                     }
                 } else if (isLockscreenPollingEnabled) {
@@ -4807,7 +4917,7 @@ public class NfcService implements DeviceHostListener {
                                         + ".getLockscreenPollMask(techMask):"
                                         + mNfcUnlockManager.getLockscreenPollMask());
                     }
-                    if ((modeBitmapSave & 0x01) == 0x1) { // Reader
+                    if ((mModeBitmapSave & 0x01) == 0x1) { // Reader
                         if (DBG2) {
                             Log.d(
                                     TAG,
@@ -4830,7 +4940,7 @@ public class NfcService implements DeviceHostListener {
         if (mIsHceCapable && mReaderModeParams == null) {
             // Host routing is always enabled at lock screen or later, provided
             // we aren't in reader mode
-            if ((modeBitmapSave & 0x02) == 0x2) { // HCE
+            if ((mModeBitmapSave & 0x02) == 0x2) { // HCE
                 paramsBuilder.setEnableHostRouting(true);
             }
         }
@@ -4999,8 +5109,8 @@ public class NfcService implements DeviceHostListener {
 
     public void registerT3tIdentifier(String systemCode, String nfcId2, String t3tPmm) {
         Log.d(TAG, "request to register LF_T3T_IDENTIFIER");
-        modeBitmapSave = mStExtensions.getRfConfiguration(techArrayConfigSave);
-        if ((modeBitmapSave & 0x02) == 0x2) { // HCE
+        mModeBitmapSave = mStExtensions.getRfConfiguration(mTechArrayConfigSave);
+        if ((mModeBitmapSave & 0x02) == 0x2) { // HCE
             mHceF_enabled = true;
             byte[] t3tIdentifier = getT3tIdentifierBytes(systemCode, nfcId2, t3tPmm);
             sendMessage(MSG_REGISTER_T3T_IDENTIFIER, t3tIdentifier);
@@ -5583,6 +5693,17 @@ public class NfcService implements DeviceHostListener {
     final class NfcServiceHandler extends Handler {
         @Override
         public void handleMessage(Message msg) {
+            // Check if NFC is OFF
+            if (isNfcDisabled()) {
+                if (DBG)
+                    Log.d(
+                            TAG,
+                            "NfcServiceHandler - handleMessage("
+                                    + msg.what
+                                    + ") - NFC is OFF, do nothing");
+                return;
+            }
+
             switch (msg.what) {
                 case MSG_ROUTE_AID:
                     {
@@ -5690,6 +5811,7 @@ public class NfcService implements DeviceHostListener {
                     {
                         if (DBG2)
                             Log.d(TAG, "NfcServiceHandler - handleMessage(MSG_CLEAR_ROUTING)");
+
                         mDeviceHost.clearAidTable();
                         break;
                     }
@@ -5922,7 +6044,7 @@ public class NfcService implements DeviceHostListener {
                         synchronized (NfcService.this) {
                             if (mDeviceHost.doSetMuteTech(true, true, true, false)) {
                                 try {
-                                    Thread.sleep(2000);
+                                    Thread.sleep(3000);
                                 } catch (InterruptedException e) {
                                 }
                                 loadWalletConfigFromPref(); // restore CE

@@ -674,9 +674,9 @@ class NfcStExtensions {
   void getNciConfig(int param_id, uint8_t* param, uint16_t& length);
   void notifyNciConfigCompletion(bool isGet, uint16_t length, uint8_t* param);
 
-  void sendPropSetConfig(int subSetId, int configId, uint8_t* param,
+  void sendPropSetConfig(int configSubSetId, int paramId, uint8_t* param,
                          uint32_t length);
-  void sendPropGetConfig(int subSetId, int configId, uint8_t* param,
+  void sendPropGetConfig(int configSubSetId, int paramId, uint8_t* param,
                          uint16_t& length);
   void sendPropTestCmd(int OID, int subCode, uint8_t* paramTx,
                        uint16_t lengthTx, uint8_t* paramRx, uint16_t& lengthRx);
@@ -960,6 +960,8 @@ class NfcStExtensions {
   uint8_t mMatchSelectPartialSw[2 * MATCH_SEL_QUEUE_LEN];  // 00 00 if no value
                                                            // stored.
   uint32_t mMatchSelectLastFieldOffTs;
+
+  bool needMatchSwForNfceeActionNtf();
 
   // Variables for sending 1st Rx and parameters rotation to service
   // only once between a field on and off, unless the values change

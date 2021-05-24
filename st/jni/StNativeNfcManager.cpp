@@ -729,15 +729,15 @@ static void nfaConnectionCallback(uint8_t connEvent,
         if (gIsSelectingRfInterface) {
           nativeNfcTag_cacheNonNciCardDetection();
           nativeNfcTag_doConnectStatus(false);
-        }
-
-        if (nativeNfcTag_isMaybeCashbee()) {
           NfcTag::getInstance().selectCompleteStatus(false);
           NfcTag::getInstance().mNumDiscNtf = 0x00;
           NfcTag::getInstance().mTechListIndex = 0;
         } else {
+          // Do not call resetTechnologies is in a middle of reselect()
+          // procedure
           NfcTag::getInstance().resetTechnologies();
         }
+
         // Check if this tag was ISO+MIFARE and MIFARE need skipping
         nfcManager_isSkipMifareInterface();
 
@@ -2674,6 +2674,8 @@ static bool nfcManager_MuteAllTech(JNIEnv* e, jobject o, jboolean doMute) {
       }
       wasStopped = true;
     }
+
+    StRoutingManager::getInstance().setMuteTech(newMask);
 
     if ((newMask & ST_CE_MUTE_DISCOVERY) == 0) {
       if (doMute == true) {

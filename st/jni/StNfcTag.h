@@ -682,4 +682,6 @@ class NfcTag {
   **
   *******************************************************************************/
   void calculateT1tMaxMessageSize(tNFA_ACTIVATED& activate);
+
+  bool isSameTag(tNFC_RF_TECH_PARAMS rf_tech_params);
 };

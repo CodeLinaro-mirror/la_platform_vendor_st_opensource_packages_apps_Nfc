@@ -164,6 +164,8 @@ static bool sIsInRawJniSeq = false;
 // Variable to identify tx of RATS to enter 14443 level 4 (ISO-DEP)
 static bool sSwitchFrameRfToIso = false;
 
+static bool sIsDisconnecting = false;
+
 void nativeNfcTag_setP2pPrioLogic(bool status) { sIsP2pPrioLogic = status; }
 
 void nativeNfcTag_setInRawJniSeq(bool status) { sIsInRawJniSeq = status; }
@@ -763,6 +765,12 @@ static jint nativeNfcTag_doConnect(JNIEnv*, jobject, jint targetHandle) {
 
   gIsReconfiguringDiscovery.start();
 
+  if (sIsDisconnecting) {
+    LOG(ERROR) << StringPrintf("%s: Disconnect in progress", __func__);
+    retCode = NFCSTATUS_FAILED;
+    goto TheEnd;
+  }
+
   if (i >= NfcTag::MAX_NUM_TECHNOLOGY) {
     LOG(ERROR) << StringPrintf("%s: Handle not found", __func__);
     retCode = NFCSTATUS_FAILED;
@@ -1186,6 +1194,12 @@ static jint nativeNfcTag_doReconnect(JNIEnv*, jobject) {
 
   gIsReconfiguringDiscovery.start();
 
+  if (sIsDisconnecting) {
+    LOG(ERROR) << StringPrintf("%s: Disconnect in progress", __func__);
+    retCode = NFCSTATUS_FAILED;
+    goto TheEnd;
+  }
+
   if (natTag.mNfcDisableinProgress) {
     LOG(ERROR) << StringPrintf("%s: NFC disabling in progress", __func__);
     retCode = NFCSTATUS_FAILED;
@@ -1255,6 +1269,9 @@ jboolean nativeNfcTag_doDisconnect(JNIEnv*, jobject) {
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s: enter", __func__);
   tNFA_STATUS nfaStat = NFA_STATUS_OK;
 
+  gIsReconfiguringDiscovery.start();
+  sIsDisconnecting = true;
+
   NfcTag::getInstance().resetAllTransceiveTimeouts();
 
   if (sNonNciCard_t.Changan_Card == true ||
@@ -1276,7 +1293,17 @@ jboolean nativeNfcTag_doDisconnect(JNIEnv*, jobject) {
     LOG(ERROR) << StringPrintf("%s: deactivate failed; error=0x%X", __func__,
                                nfaStat);
 
+  {
+    SyncEventGuard g(sReconnectEvent);
+    if (sReconnectEvent.wait(100) == false)  // if timeout occurred
+    {
+      LOG(ERROR) << StringPrintf("%s: timeout waiting for deactivate",
+                                 __func__);
+    }
+  }
 TheEnd:
+  sIsDisconnecting = false;
+  gIsReconfiguringDiscovery.end();
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s: exit", __func__);
   return (nfaStat == NFA_STATUS_OK) ? JNI_TRUE : JNI_FALSE;
 }

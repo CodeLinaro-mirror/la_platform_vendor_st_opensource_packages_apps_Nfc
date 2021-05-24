@@ -548,12 +548,12 @@ bool StSecureElement::connectEE() {
   LOG_IF(INFO, nfc_debug_enabled)
       << StringPrintf("%s: enter, Active eSE ID(nfceeId): 0x%04x", fn, nfceeId);
 
-  /* NCI 2.0 - Begin */
+  handleNfceePowerAndLinkCtrl(true);
+
   // Check if and which APDU gate is available
   if (getApduSettings() == false) {
     return false;
   }
-  /* NCI 2.0 - End */
 
   // Check if APDU gate on eSE has been created/opened
   if (mAdpuPipeInfo.created && mAdpuPipeInfo.opened) {
@@ -608,20 +608,22 @@ bool StSecureElement::connectEE() {
       }
 
       /* NCI 2.0 - Begin */
-      {
-        // Send NFCEE_POWER_AND_LINK_CNTRL_CMD to ensure NFCC won't put eSE to
-        // sleep
-        SyncEventGuard guard(mPowerCtrlEvent);
-        /* NCI 2.0 - Begin */
-        nfaStat = NFA_EePowerCtrl(nfceeId, 0x03);
-        /* NCI 2.0 - End */
-        // mPowerCtrlEvent.wait();
-        if (mPowerCtrlEvent.wait(500) == false)  // wait for NFA_EE_MODE_SET_EVT
-        {
-          LOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-              "%s: timeout waiting for NFA_EE_POWER_CTRL_EVT", fn);
-        }
-      }
+      // {
+      //   // Send NFCEE_POWER_AND_LINK_CNTRL_CMD to ensure NFCC won't put eSE
+      //   to
+      //   // sleep
+      //   SyncEventGuard guard(mPowerCtrlEvent);
+      //   /* NCI 2.0 - Begin */
+      //   nfaStat = NFA_EePowerCtrl(nfceeId, 0x03);
+      //   /* NCI 2.0 - End */
+      //   // mPowerCtrlEvent.wait();
+      //   if (mPowerCtrlEvent.wait(500) == false)  // wait for
+      //   NFA_EE_MODE_SET_EVT
+      //   {
+      //     LOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+      //         "%s: timeout waiting for NFA_EE_POWER_CTRL_EVT", fn);
+      //   }
+      // }
     } else  // rel12 APDU gate
     {
       // Read server APDU gate registry
@@ -669,15 +671,7 @@ bool StSecureElement::disconnectEE(jint seID) {
       << StringPrintf("%s: seID=0x%X; handle=0x%04x", fn, seID, eeHandle);
 
   // Sent EVT_END_OF_APDU_TRANSFER to eSE => no answer awaited
-  /* NCI 2.0 - Begin */
-  endOfApduTransfer();
-  /* NCI 2.0 - End */
-
-  // Re-enable RF discovery
-  // Note that it only effactuates the current configuration,
-  // so if polling/listening were configured OFF (forex because
-  // the screen was off), they will stay OFF with this call.
-  // android::startRfDiscovery(true);
+  handleNfceePowerAndLinkCtrl(false);
 
   mIsPiping = false;
   return true;
@@ -954,8 +948,6 @@ void StSecureElement::notifyEeStatus(tNFA_HANDLE eeHandle, uint8_t status) {
   tNFA_EE_INFO* pEE = sSecElem.findEeByHandle(eeHandle);
   tNFA_EE_INFO eeInfo = *pEE;
   gMutexEE.unlock();
-  JNIEnv* e = NULL;
-  ScopedAttach attach(mNativeData->vm, &e);
 
   //  if (eeHandle == ESE_HANDLE) mActiveeSEHandle = ESE_HANDLE;
 
@@ -980,6 +972,8 @@ void StSecureElement::notifyEeStatus(tNFA_HANDLE eeHandle, uint8_t status) {
       eeInfo.ee_status = NFA_EE_STATUS_UNRESPONSIVE;
 
       if (((eeHandle & 0xFF) == 0x82) || ((eeHandle & 0xFF) == 0x86)) {
+        JNIEnv* e = NULL;
+        ScopedAttach attach(mNativeData->vm, &e);
         LOG(ERROR) << StringPrintf(
             "%s: Disable/Enable NFC service following eSE unrecoverable error",
             fn);
@@ -1714,17 +1708,23 @@ tNFA_STATUS StSecureElement::handleEnableSESeq(tNFA_EE_INFO* eeItem,
  ** Returns:         None
  **
  *******************************************************************************/
-void StSecureElement::endOfApduTransfer() {
-  static const char fn[] = "StSecureElement::endOfApduTransfer";
-  LOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s: enter", fn);
+void StSecureElement::handleNfceePowerAndLinkCtrl(bool alwaysOn) {
+  static const char fn[] = "StSecureElement::handleNfceePowerAndLinkCtrl";
+  LOG_IF(INFO, nfc_debug_enabled)
+      << StringPrintf("%s: enter - alwaysOn: %d", fn, alwaysOn);
   tNFA_STATUS nfaStat = NFA_STATUS_FAILED;
+  uint8_t value = 0x00;
+
+  if (alwaysOn) {
+    value = 0x03;
+  }
   {
     // Send NFCEE_POWER_AND_LINK_CNTRL_CMD to ensure NFCC won't put eSE to sleep
     SyncEventGuard guard(mPowerCtrlEvent);
     /* NCI 2.0 - Begin */
     uint8_t nfceeId = getSENfceeId(ESE_ID);
 
-    nfaStat = NFA_EePowerCtrl(nfceeId, 0x00);
+    nfaStat = NFA_EePowerCtrl(nfceeId, value);
     /* NCI 2.0 - End */
     // mPowerCtrlEvent.wait();
     if (mPowerCtrlEvent.wait(500) == false)  // wait for NFA_EE_MODE_SET_EVT

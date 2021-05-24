@@ -6,6 +6,7 @@ cc_library_shared {
         "-Wextra",
         "-Wno-unused-parameter",
         "-Werror",
+        "-DDCHECK_ALWAYS_ON"
     ] ,
 
     srcs: ["*.cpp"],

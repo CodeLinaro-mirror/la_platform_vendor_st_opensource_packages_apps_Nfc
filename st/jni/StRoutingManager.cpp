@@ -257,6 +257,8 @@ void StRoutingManager::enableRoutingToHost() {
   tNFA_STATUS nfaStat;
   SyncEventGuard guard(mRoutingEvent);
 
+  DLOG_IF(INFO, nfc_debug_enabled) << fn;
+
   // Default routing for T3T protocol
   if (!mIsScbrSupported && mDefaultEe == NFC_DH_ID) {
     nfaStat = NFA_EeSetDefaultProtoRouting(NFC_DH_ID, NFA_PROTOCOL_MASK_T3T, 0,
@@ -333,6 +335,14 @@ void StRoutingManager::disableRoutingToHost() {
   static const char fn[] = "StRoutingManager::disableRoutingToHost()";
   tNFA_STATUS nfaStat;
   SyncEventGuard guard(mRoutingEvent);
+
+  DLOG_IF(INFO, nfc_debug_enabled) << fn;
+
+  if (mMuteTechBitmap != 0) {
+    DLOG_IF(INFO, nfc_debug_enabled)
+        << fn << StringPrintf(" - Some techs are muted, do not overwrite");
+    return;
+  }
 
   // Default routing for IsoDep protocol
   if (mDefaultIsoDepRoute == NFC_DH_ID) {
@@ -600,41 +610,43 @@ void StRoutingManager::NfceeDiscover() {
 *******************************************************************************/
 void StRoutingManager::onNfccShutdown() {
   static const char fn[] = "StRoutingManager:onNfccShutdown";
-  if (mDefaultOffHostRoute == 0x00 && mDefaultFelicaRoute == 0x00) return;
 
-  tNFA_STATUS nfaStat = NFA_STATUS_FAILED;
-  uint8_t actualNumEe = MAX_NUM_EE;
-  tNFA_EE_INFO eeInfo[MAX_NUM_EE];
-  mDeinitializing = true;
+  if (!(mDefaultOffHostRoute == 0x00 && mDefaultFelicaRoute == 0x00)) {
+    tNFA_STATUS nfaStat = NFA_STATUS_FAILED;
+    uint8_t actualNumEe = MAX_NUM_EE;
+    tNFA_EE_INFO eeInfo[MAX_NUM_EE];
+    mDeinitializing = true;
 
-  memset(&eeInfo, 0, sizeof(eeInfo));
-  if ((nfaStat = NFA_EeGetInfo(&actualNumEe, eeInfo)) != NFA_STATUS_OK) {
-    LOG(ERROR) << StringPrintf("%s: fail get info; error=0x%X", fn, nfaStat);
-    return;
-  }
-  if (actualNumEe != 0) {
-    for (uint8_t xx = 0; xx < actualNumEe; xx++) {
-      bool bIsOffHostEEPresent =
-          (NFC_GetNCIVersion() < NCI_VERSION_2_0)
-              ? (eeInfo[xx].num_interface != 0)
-              : (eeInfo[xx].ee_interface[0] !=
-                 NCI_NFCEE_INTERFACE_HCI_ACCESS) &&
-                    (eeInfo[xx].ee_status == NFA_EE_STATUS_ACTIVE);
-      if (bIsOffHostEEPresent) {
-        DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-            "%s: Handle: 0x%04x Change Status Active to Inactive", fn,
-            eeInfo[xx].ee_handle);
-        SyncEventGuard guard(mEeSetModeEvent);
-        if ((nfaStat = NFA_EeModeSet(eeInfo[xx].ee_handle,
-                                     NFA_EE_MD_DEACTIVATE)) == NFA_STATUS_OK) {
-          mEeSetModeEvent.wait();  // wait for NFA_EE_MODE_SET_EVT
-        } else {
-          LOG(ERROR) << fn << "Failed to set EE inactive";
+    memset(&eeInfo, 0, sizeof(eeInfo));
+    if ((nfaStat = NFA_EeGetInfo(&actualNumEe, eeInfo)) != NFA_STATUS_OK) {
+      LOG(ERROR) << StringPrintf("%s: fail get info; error=0x%X", fn, nfaStat);
+      return;
+    }
+    if (actualNumEe != 0) {
+      for (uint8_t xx = 0; xx < actualNumEe; xx++) {
+        bool bIsOffHostEEPresent =
+            (NFC_GetNCIVersion() < NCI_VERSION_2_0)
+                ? (eeInfo[xx].num_interface != 0)
+                : (eeInfo[xx].ee_interface[0] !=
+                   NCI_NFCEE_INTERFACE_HCI_ACCESS) &&
+                      (eeInfo[xx].ee_status == NFA_EE_STATUS_ACTIVE);
+        if (bIsOffHostEEPresent) {
+          DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+              "%s: Handle: 0x%04x Change Status Active to Inactive", fn,
+              eeInfo[xx].ee_handle);
+          SyncEventGuard guard(mEeSetModeEvent);
+          if ((nfaStat =
+                   NFA_EeModeSet(eeInfo[xx].ee_handle, NFA_EE_MD_DEACTIVATE)) ==
+              NFA_STATUS_OK) {
+            mEeSetModeEvent.wait();  // wait for NFA_EE_MODE_SET_EVT
+          } else {
+            LOG(ERROR) << fn << "Failed to set EE inactive";
+          }
         }
       }
+    } else {
+      DLOG_IF(INFO, nfc_debug_enabled) << fn << ": No active EEs found";
     }
-  } else {
-    DLOG_IF(INFO, nfc_debug_enabled) << fn << ": No active EEs found";
   }
 
   gTechReconfTimer.kill();
@@ -1361,6 +1373,50 @@ tNFA_TECHNOLOGY_MASK StRoutingManager::updateEeTechRouteSetting() {
       LOG(ERROR) << "Failed to clear DH technology routing on NFC-F.";
     }
   }
+
+  /**************************************************************/
+  /****************** Update A/B/F tech route *******************/
+  /************ to DH is not supported by UICC ******************/
+  /**************************************************************/
+  // {
+  //   SyncEventGuard guard(mRoutingEvent);
+
+  // Route Nfc-A to host if we don't have a SE
+  tNFA_TECHNOLOGY_MASK techMask = NFA_TECHNOLOGY_MASK_A;
+  if ((NfcStExtensions::HCE_TECH_MASK & NFA_TECHNOLOGY_MASK_A) &&
+      ((mSeTechMask & NFA_TECHNOLOGY_MASK_A) == 0)) {
+    nfaStat = NFA_EeSetDefaultTechRouting(
+        NFC_DH_ID, techMask, 0, 0, mSecureNfcEnabled ? 0 : techMask, 0, 0);
+    if (nfaStat == NFA_STATUS_OK)
+      mRoutingEvent.wait();
+    else
+      LOG(ERROR) << fn << "Fail to set default tech routing for Nfc-A";
+  }
+
+  techMask = NFA_TECHNOLOGY_MASK_B;
+  if ((NfcStExtensions::HCE_TECH_MASK & NFA_TECHNOLOGY_MASK_B) &&
+      ((mSeTechMask & NFA_TECHNOLOGY_MASK_B) == 0)) {
+    nfaStat = NFA_EeSetDefaultTechRouting(
+        NFC_DH_ID, techMask, 0, 0, mSecureNfcEnabled ? 0 : techMask, 0, 0);
+    if (nfaStat == NFA_STATUS_OK)
+      mRoutingEvent.wait();
+    else
+      LOG(ERROR) << fn << "Fail to set default tech routing for Nfc-B";
+  }
+
+  // Route Nfc-F to host if no other route or tech F is blocked
+  techMask = NFA_TECHNOLOGY_MASK_F;
+  if ((felicaRoute == 0) ||
+      ((felicaRoute == -1) && (mMuteTechBitmap & NFA_TECHNOLOGY_MASK_F))) {
+    nfaStat = NFA_EeSetDefaultTechRouting(
+        NFC_DH_ID, techMask, 0, 0, mSecureNfcEnabled ? 0 : techMask, 0, 0);
+    if (nfaStat == NFA_STATUS_OK)
+      mRoutingEvent.wait();
+    else
+      LOG(ERROR) << fn << "Fail to set default tech routing for Nfc-F";
+  }
+  // }
+
   return allSeTechMask;
 }
 
@@ -1722,7 +1778,7 @@ void StRoutingManager::updateFullRoutes() {
   }
 
   /**************************************************************/
-  /****************** Update A/F tech route *********************/
+  /****************** Update A/B/F tech route *******************/
   /************ to DH is not supported by UICC ******************/
   /**************************************************************/
   {

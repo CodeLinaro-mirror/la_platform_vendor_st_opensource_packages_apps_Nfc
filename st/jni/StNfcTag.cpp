@@ -37,11 +37,14 @@ using android::base::StringPrintf;
 
 extern bool nfc_debug_enabled;
 
-static jobjectArray techActBytes1;
 int selectedId = 0;
 static jobjectArray techPollBytes2;
 IntervalTimer gSelectCompleteTimer;
 static void selectCompleteCallBack(union sigval);
+
+static int tagUid[NFC_KOVIO_MAX_LEN];
+static int tagUidLen = 0;
+static int tagMode = 0xFF;
 
 /*******************************************************************************
 **
@@ -948,21 +951,6 @@ void NfcTag::fillNativeNfcTagMembers4(JNIEnv* e, jclass tag_cls, jobject tag,
   ScopedLocalRef<jclass> byteArrayClass(e, e->GetObjectClass(actBytes.get()));
   ScopedLocalRef<jobjectArray> techActBytes(
       e, e->NewObjectArray(mNumTechList, byteArrayClass.get(), 0));
-  if (mTechListIndex == 0) {
-    techActBytes1 =
-        reinterpret_cast<jobjectArray>(e->NewGlobalRef(techActBytes.get()));
-  } else {
-    for (int j = 0; j < mTechListIndex; j++) {
-      ScopedLocalRef<jobject> obj1(e,
-                                   e->GetObjectArrayElement(techActBytes1, j));
-      e->SetObjectArrayElement(techActBytes.get(), j, obj1.get());
-    }
-  }
-  if (mNativeData == NULL) {
-    LOG(ERROR) << StringPrintf("%s: mNativeData is null", fn);
-    return;
-  }
-  mNativeData->vm->GetEnv((void**)&e, mNativeData->env_version);
   for (int i = mTechListIndex; i < mNumTechList; i++) {
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s: index=%d", fn, i);
     if (NFC_PROTOCOL_T1T == mTechLibNfcTypes[i] ||
@@ -1080,12 +1068,6 @@ void NfcTag::fillNativeNfcTagMembers4(JNIEnv* e, jclass tag_cls, jobject tag,
     }
     e->SetObjectArrayElement(techActBytes.get(), i, actBytes.get());
   }  // for: every technology in the array
-  if (techActBytes1 != NULL && mTechListIndex != 0) {
-    e->DeleteGlobalRef(techActBytes1);
-    techActBytes1 =
-        reinterpret_cast<jobjectArray>(e->NewGlobalRef(techActBytes.get()));
-  }
-  // for: every technology in the array
   jfieldID f = e->GetFieldID(tag_cls, "mTechActBytes", "[[B");
   e->SetObjectField(tag, f, techActBytes.get());
 }
@@ -1702,6 +1684,82 @@ bool NfcTag::isNdefDetectionTimedOut() { return mNdefDetectionTimedOut; }
 
 /*******************************************************************************
 **
+** Function:        isSameTag
+**
+** Description:     Whether NDEF-detection algorithm timed out.
+**
+** Returns:         True if NDEF-detection algorithm timed out.
+**
+*******************************************************************************/
+bool NfcTag::isSameTag(tNFC_RF_TECH_PARAMS rf_tech_param) {
+  static const char fn[] = "NfcTag::isSameTag";
+  bool isSameTag = false;
+
+  if (tagMode == rf_tech_param.mode) {
+    if (rf_tech_param.mode == NFC_DISCOVERY_TYPE_POLL_A) {
+      // Check if same as previous tag
+      if ((memcmp(tagUid, rf_tech_param.param.pa.nfcid1,
+                  rf_tech_param.param.pa.nfcid1_len) == 0) &&
+          (tagUidLen == rf_tech_param.param.pa.nfcid1_len)) {
+        isSameTag = true;
+      } else {
+        memcpy(tagUid, rf_tech_param.param.pa.nfcid1,
+               rf_tech_param.param.pa.nfcid1_len);
+        tagUidLen = rf_tech_param.param.pa.nfcid1_len;
+      }
+    } else if (rf_tech_param.mode == NFC_DISCOVERY_TYPE_POLL_B) {
+      // Check if same as previous tag
+      if ((memcmp(tagUid, rf_tech_param.param.pb.nfcid0, NFC_NFCID0_MAX_LEN) ==
+           0) &&
+          (tagUidLen == NFC_NFCID0_MAX_LEN)) {
+        isSameTag = true;
+      } else {
+        memcpy(tagUid, rf_tech_param.param.pb.nfcid0, NFC_NFCID0_MAX_LEN);
+        tagUidLen = NFC_NFCID0_MAX_LEN;
+      }
+    } else if (rf_tech_param.mode == NFC_DISCOVERY_TYPE_POLL_F) {
+      // Check if same as previous tag
+      if ((memcmp(tagUid, rf_tech_param.param.pf.nfcid2, NFC_NFCID2_LEN) ==
+           0) &&
+          (tagUidLen == NFC_NFCID2_LEN)) {
+        isSameTag = true;
+      } else {
+        memcpy(tagUid, rf_tech_param.param.pf.nfcid2, NFC_NFCID2_LEN);
+        tagUidLen = NFC_NFCID2_LEN;
+      }
+    } else if (rf_tech_param.mode == NFC_DISCOVERY_TYPE_POLL_V) {
+      // Check if same as previous tag
+      if ((memcmp(tagUid, rf_tech_param.param.pi93.uid, NFC_ISO15693_UID_LEN) ==
+           0) &&
+          (tagUidLen == NFC_ISO15693_UID_LEN)) {
+        isSameTag = true;
+      } else {
+        memcpy(tagUid, rf_tech_param.param.pi93.uid, NFC_ISO15693_UID_LEN);
+        tagUidLen = NFC_ISO15693_UID_LEN;
+      }
+    } else if (rf_tech_param.mode == NFC_DISCOVERY_TYPE_POLL_KOVIO) {
+      // Check if same as previous tag
+      if ((memcmp(tagUid, rf_tech_param.param.pk.uid,
+                  rf_tech_param.param.pk.uid_len) == 0) &&
+          (tagUidLen == rf_tech_param.param.pk.uid_len)) {
+        isSameTag = true;
+      } else {
+        memcpy(tagUid, rf_tech_param.param.pk.uid,
+               rf_tech_param.param.pk.uid_len);
+        tagUidLen = rf_tech_param.param.pk.uid_len;
+      }
+    }
+  }
+  tagMode = rf_tech_param.mode;
+
+  DLOG_IF(INFO, nfc_debug_enabled)
+      << StringPrintf("%s: isSameTag = %d", fn, isSameTag);
+
+  return isSameTag;
+}
+
+/*******************************************************************************
+**
 ** Function:        connectionEventHandler
 **
 ** Description:     Handle connection-related events.
@@ -1721,6 +1779,11 @@ void NfcTag::connectionEventHandler(uint8_t event, tNFA_CONN_EVT_DATA* data) {
     case NFA_DISC_RESULT_EVT: {
       tNFA_DISC_RESULT& disc_result = data->disc_result;
       if (disc_result.status == NFA_STATUS_OK) {
+        // Check if same as previous tag
+        bool sameTag = isSameTag(disc_result.discovery_ntf.rf_tech_param);
+        if (!sameTag) {
+          resetTechnologies();
+        }
         discoverTechnologies(disc_result);
       }
     } break;
@@ -1737,9 +1800,18 @@ void NfcTag::connectionEventHandler(uint8_t event, tNFA_CONN_EVT_DATA* data) {
         mIsActivated = true;
         mProtocol = activated.activate_ntf.protocol;
         calculateT1tMaxMessageSize(activated);
-        if (!(mIsReselecting && mCashbeeDetected)) {
+
+        // Check if same as previous tag
+        bool sameTag = isSameTag(activated.activate_ntf.rf_tech_param);
+
+        // Do not call discoverTechnologies() if reselect() procedure ongoing
+        if (!mIsReselecting) {
+          discoverTechnologies(activated);
+        } else if (!sameTag) {
+          resetTechnologies();
           discoverTechnologies(activated);
         }
+
         createNativeNfcTag(activated);
       }
       break;
@@ -1748,8 +1820,13 @@ void NfcTag::connectionEventHandler(uint8_t event, tNFA_CONN_EVT_DATA* data) {
     case NFA_DEACTIVATED_EVT:
       mIsActivated = false;
       mProtocol = NFC_PROTOCOL_UNKNOWN;
-      if (!(mIsReselecting && mCashbeeDetected)) {
+
+      // Do not call resetTechnologies() if reselect() procedure ongoing
+      if (!mIsReselecting) {
         resetTechnologies();
+        memset(tagUid, 0, sizeof(tagUid));
+        tagUidLen = 0;
+        tagMode = 0xFF;
       }
       break;
 
@@ -1773,7 +1850,8 @@ void NfcTag::connectionEventHandler(uint8_t event, tNFA_CONN_EVT_DATA* data) {
       tNFA_ACTIVATED& activated = data->activated;
       mIsActivated = true;
       mProtocol = activated.activate_ntf.protocol;
-      if (!(mIsReselecting && mCashbeeDetected)) {
+      // Do not call resetTechnologies() if reselect() procedure ongoing
+      if (!mIsReselecting) {
         discoverTechnologies(activated);
       }
     } break;

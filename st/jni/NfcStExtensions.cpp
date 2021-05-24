@@ -2933,7 +2933,7 @@ void NfcStExtensions::notifyNciConfigCompletion(bool isGet, uint16_t length,
  ** Returns:         void
  **
  *******************************************************************************/
-void NfcStExtensions::sendPropSetConfig(int subSetId, int configId,
+void NfcStExtensions::sendPropSetConfig(int configSubSetId, int paramId,
                                         uint8_t* param, uint32_t length) {
   static const char fn[] = "NfcStExtensions::sendPropSetConfig";
   LOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s: enter", fn);
@@ -2953,9 +2953,9 @@ void NfcStExtensions::sendPropSetConfig(int subSetId, int configId,
 
   setPropConfig[0] = 0x04;
   setPropConfig[1] = 0x00;
-  setPropConfig[2] = subSetId;
+  setPropConfig[2] = configSubSetId;
   setPropConfig[3] = 0x01;
-  setPropConfig[4] = configId;
+  setPropConfig[4] = paramId;
   setPropConfig[5] = length;
 
   memcpy(setPropConfig + 6, param, length);
@@ -2980,7 +2980,7 @@ void NfcStExtensions::sendPropSetConfig(int subSetId, int configId,
 
   GKI_os_free(setPropConfig);
 
-  if (subSetId == 0x10) {
+  if (configSubSetId == 0x10) {
     ApplyPropRFConfig();
   }
 
@@ -2996,7 +2996,7 @@ void NfcStExtensions::sendPropSetConfig(int subSetId, int configId,
  ** Function:        sendPropGetConfig
  **
  ** Description:     Get a NFCC propretary configuraion.
- **                  subSetId : Configuration Sub-Set ID
+ **                  configSubSetId : Configuration Sub-Set ID
  **                  configId : Parameter ID
  **                  param : NFCC configuration returned value
  **                  length : length of the param payload
@@ -3004,11 +3004,11 @@ void NfcStExtensions::sendPropSetConfig(int subSetId, int configId,
  ** Returns:         void
  **
  *******************************************************************************/
-void NfcStExtensions::sendPropGetConfig(int subSetId, int configId,
+void NfcStExtensions::sendPropGetConfig(int configSubSetId, int paramId,
                                         uint8_t* param, uint16_t& length) {
   static const char fn[] = "NfcStExtensions::sendPropGetConfig";
   LOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s: enter (subSetId=0x%x)", fn, subSetId);
+      << StringPrintf("%s: enter (subSetId=0x%x)", fn, configSubSetId);
 
   tNFA_STATUS nfaStat = NFA_STATUS_FAILED;
   uint8_t getPropConfig[5];
@@ -3023,9 +3023,9 @@ void NfcStExtensions::sendPropGetConfig(int subSetId, int configId,
 
   getPropConfig[0] = 0x03;
   getPropConfig[1] = 0x00;
-  getPropConfig[2] = subSetId;
+  getPropConfig[2] = configSubSetId;
   getPropConfig[3] = 0x01;
-  getPropConfig[4] = configId;
+  getPropConfig[4] = paramId;
 
   mIsWaitingEvent.getPropConfig = true;
 
@@ -3266,6 +3266,7 @@ void NfcStExtensions::StHandleLogDataDynParams(uint8_t format,
   uint32_t receivedFwts = (p_data[data_len - 4] << 24) |
                           (p_data[data_len - 3] << 16) |
                           (p_data[data_len - 2] << 8) | p_data[data_len - 1];
+  uint16_t reallen = 0;
 
   switch (mDynFwState) {
     case (DYN_ST_INITIAL): {
@@ -3330,28 +3331,67 @@ void NfcStExtensions::StHandleLogDataDynParams(uint8_t format,
               mDynFwSubState = DYN_SST_IDLE;
             } break;
 
+            case T_firstRx:
+              // If we receive firstRx again, we went back to IDLE without a
+              // log. is this type A ?
+              if (p_data[3] == 0x01) {
+                // Stay in DYN_SST_STARTED, incr err
+                if (mDynFwState != DYN_ST_T1_IN_ROTATION) mDynFwErr++;
+                LOG_IF(INFO, nfc_debug_enabled)
+                    << fn << ": -> DYN_SST_STARTED, err=" << mDynFwErr;
+              }
+              break;
+
             case T_CERxError: {
               uint8_t errstatus = p_data[4];  // ST21
+
               if ((format & 0x30) == 0x20) {
                 // ST54J
                 errstatus = p_data[5];
+                if ((p_data[2] & 0xF) != 1)  // ignore length for short frames
+                  reallen = (p_data[6] << 8) | p_data[7];
+              } else {
+                // ST21NFCD
+                reallen = (p_data[5] << 8) | p_data[6];
               }
               if (errstatus != 0x00) {
                 // this was an actual error, ignore it
+                break;
+              }
+              if (reallen == 0x00) {
+                // Ignore this, probably a short frame and we missed a
+                // transition.
                 break;
               }
             }
               // fallback to CERx case if there was no error status.
               // (observer mode)
               U_FALLTHROUGH;
-            case T_CERx:
+            case T_CERx: {
+              // if length is 0, ignore
+              if (!reallen) {
+                if ((format & 0x30) == 0x20) {
+                  // ST54J
+                  if ((p_data[2] & 0xF) != 1)  // ignore length for short frames
+                    reallen = (p_data[5] << 8) | p_data[6];
+                } else {
+                  // ST21NFCD
+                  reallen = (p_data[4] << 8) | p_data[5];
+                }
+                if (reallen == 0x00) {
+                  // Ignore this, probably a short frame and we missed a
+                  // transition.
+                  break;
+                }
+              }
+              // otherwise we have received valid data, stop the algorithm.
               if (mDynFwState != DYN_ST_T1_IN_ROTATION) {
                 LOG_IF(INFO, nfc_debug_enabled)
                     << fn << ": Received data, stop T1";
                 mDynFwState = DYN_ST_ACTIVE;
                 mDynFwTsT1Started = 0;
               }
-              break;
+            } break;
           }
           break;
       }
@@ -4399,8 +4439,11 @@ void NfcStExtensions::StHandleVsLogData(uint16_t data_len, uint8_t* p_data) {
           current_tlv_pos + current_tlv_length >= data_len);
     }
     if (doSendActionUpper) {
-      StMatchSelectSw(p_data[3], current_tlv_length, p_data + current_tlv_pos,
-                      current_tlv_pos + current_tlv_length >= data_len);
+      if (needMatchSwForNfceeActionNtf()) {  // Newer FW don t need this complex
+                                             // SM
+        StMatchSelectSw(p_data[3], current_tlv_length, p_data + current_tlv_pos,
+                        current_tlv_pos + current_tlv_length >= data_len);
+      }
       StSend1stRxAndRfParam(p_data[3], current_tlv_length,
                             p_data + current_tlv_pos,
                             current_tlv_pos + current_tlv_length >= data_len);
@@ -4417,8 +4460,10 @@ void NfcStExtensions::StHandleVsLogData(uint16_t data_len, uint8_t* p_data) {
                    current_tlv_pos + current_tlv_length >= data_len);
     }
     // check that the CLF behavior is no problem with remote field detection
-    StClfFieldMonitor(p_data[3], current_tlv_length, p_data + current_tlv_pos,
-                      current_tlv_pos + current_tlv_length >= data_len);
+    if (false) {  // only needed for ST54J FW < 3.4 and ST54H FW < 1.13
+      StClfFieldMonitor(p_data[3], current_tlv_length, p_data + current_tlv_pos,
+                        current_tlv_pos + current_tlv_length >= data_len);
+    }
     // go to next TLV
     current_tlv_pos = current_tlv_pos + current_tlv_length;
   }  // idx is now the number of TLVs
@@ -4564,13 +4609,7 @@ void NfcStExtensions::StAidTriggerActionCallback(tNFA_EE_ACTION& action) {
 
   if (doSendUpper) {
     int nfcee, buflen = 0;
-    uint8_t buffer[1 + 1 + 16];  // longest case: trigger + len + AID
-    JNIEnv* e = NULL;
-    ScopedAttach attach(mNativeData->vm, &e);
-    if (e == NULL) {
-      LOG(ERROR) << StringPrintf("jni env is null");
-      return;
-    }
+    uint8_t buffer[1 + 1 + 16 + 1 + 1 + 2];  // longest case: f0 len AID f2 2 SW
 
     nfcee = (action.ee_handle & 0xFF);
     buffer[0] = action.trigger;
@@ -4598,6 +4637,19 @@ void NfcStExtensions::StAidTriggerActionCallback(tNFA_EE_ACTION& action) {
         buflen = 3;
       } break;
 
+      case PROP_EE_TRIG_7816_SELECT_WITH_SW: {
+        // Remap the format to what we send to upper
+        buffer[0] = 0xf0;
+        buffer[1] = action.param.app_init.len_aid;
+        if (buffer[1]) memcpy(buffer + 2, action.param.app_init.aid, buffer[1]);
+
+        buffer[2 + buffer[1]] = 0xf2;
+        buffer[2 + buffer[1] + 1] = 2;
+        memcpy(buffer + 2 + buffer[1] + 2, action.param.app_init.data, 2);
+
+        buflen = 2 + buffer[1] + 4;
+      } break;
+
       default: {
         buffer[1] = 0;
         buflen = 2;
@@ -4605,6 +4657,12 @@ void NfcStExtensions::StAidTriggerActionCallback(tNFA_EE_ACTION& action) {
     }
     // send to Java
     if (buflen > 0) {
+      JNIEnv* e = NULL;
+      ScopedAttach attach(mNativeData->vm, &e);
+      if (e == NULL) {
+        LOG(ERROR) << StringPrintf("jni env is null");
+        return;
+      }
       ScopedLocalRef<jbyteArray> ntfData(e, e->NewByteArray(buflen));
       e->SetByteArrayRegion(ntfData.get(), 0, buflen, (jbyte*)(buffer));
 
@@ -4792,12 +4850,53 @@ bool NfcStExtensions::needStopDiscoveryBeforerotateRfParameters() {
     }
 
   } else if ((mHwInfo & 0xFF00) == 0x0500) {
-    // ST54J/K
+    // ST54J/K -- since 3.0.8166
+    if (((mFwInfo & 0x00FF0000) >= 0x00030000) &&
+        ((mFwInfo & 0x0000FFFF) >= 0x00008166)) {
+      ter21113 = true;
+    }
+  } else {
+    // newer chips: assumed to be by default.
+    ter21113 = true;
   }
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
       "%s: TER21113 : %s", __func__, ter21113 ? "true" : "false");
   return !ter21113;  // need to stop discovery if TER is not included.
+}
+
+/*******************************************************************************
+ **
+ ** Function:        needMatchSwForNfceeActionNtf
+ **
+ ** Description:
+ **
+ ** Returns:         status
+ **
+ *******************************************************************************/
+bool NfcStExtensions::needMatchSwForNfceeActionNtf() {
+  // TER 22444 since FW 1.17.8643 (ST21NFCD) adds proprietary ntf with SW
+  // included.
+
+  bool ter22444 = false;
+
+  if ((mHwInfo & 0xFF00) == 0x0400) {
+    // ST21NFCD -- since 1.17.8643
+    if (((mFwInfo & 0x00FF0000) >= 0x00170000) &&
+        ((mFwInfo & 0x0000FFFF) >= 0x00008643)) {
+      ter22444 = true;
+    }
+
+  } else if ((mHwInfo & 0xFF00) == 0x0500) {
+    // ST54J/K -- since ???
+  } else {
+    // newer chips: assumed to be by default.
+    ter22444 = true;
+  }
+
+  // DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+  //     "%s: TER22444 : %s", __func__, ter22444 ? "true" : "false");
+  return !ter22444;  // need to match if TER is not included.
 }
 
 /*******************************************************************************

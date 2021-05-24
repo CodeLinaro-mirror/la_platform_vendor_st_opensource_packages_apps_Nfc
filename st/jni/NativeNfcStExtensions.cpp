@@ -207,10 +207,10 @@ static jbyteArray nativeNfcStExtensions_getSWVersion(JNIEnv *e, jobject) {
   char lib_path[PATH_MAX];
   if (IS_64BIT) {
     // strcpy (hal_path,"/vendor/lib64/");
-    strcpy(lib_path, "/system/lib64/");
+    strlcpy(lib_path, "/system_ext/lib64/", sizeof(lib_path));
   } else {
     //   strcpy (hal_path,"/vendor/lib/");
-    strcpy(lib_path, "/system/lib/");
+    strlcpy(lib_path, "/system_ext/lib/", sizeof(lib_path));
   }
 
   /* if (property_get("ro.product.board", hal_name, NULL) == 0)
@@ -238,7 +238,7 @@ static jbyteArray nativeNfcStExtensions_getSWVersion(JNIEnv *e, jobject) {
   //   __func__, hal_version); res_len += len;
 
   // Get Core stack version - idx 1
-  strcat(lib_path, "libstnfc-nci.so");
+  strlcat(lib_path, "libstnfc-nci.so", sizeof(lib_path));
   handle = dlopen(lib_path, RTLD_LAZY);
   if (!handle) {
     LOG(ERROR) << StringPrintf("%s: failed to load the library", __func__);
@@ -289,11 +289,11 @@ static jbyteArray nativeNfcStExtensions_getSWVersion(JNIEnv *e, jobject) {
   if (sw_version && core_stack_version && android_version) {
     //       strcpy(sw_version, hal_version);
     //      strcat(sw_version, separator);
-    strcat(sw_version, core_stack_version);
-    strcat(sw_version, separator);
-    strcat(sw_version, JNIVersion);
-    strcat(sw_version, separator);
-    strcat(sw_version, android_version);
+    strlcat(sw_version, core_stack_version, sizeof(sw_version));
+    strlcat(sw_version, separator, sizeof(sw_version));
+    strlcat(sw_version, JNIVersion, sizeof(sw_version));
+    strlcat(sw_version, separator, sizeof(sw_version));
+    strlcat(sw_version, android_version, sizeof(sw_version));
 
     result = e->NewByteArray(res_len + 3 + 1);
     if (result != NULL) {
@@ -1005,15 +1005,15 @@ static int nativeNfcStExtensions_getAvailableHciHostList(JNIEnv *e, jobject,
 **
 *******************************************************************************/
 static void nativeNfcStExtensions_sendPropSetConfig(JNIEnv *e, jobject,
-                                                    jint subSetId,
-                                                    jint configId,
+                                                    jint configSubSetId,
+                                                    jint paramId,
                                                     jbyteArray param,
                                                     jint length) {
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s: enter;", __func__);
 
   ScopedByteArrayRW bytes(e, param);
   NfcStExtensions::getInstance().sendPropSetConfig(
-      subSetId, configId, reinterpret_cast<uint8_t *>(&bytes[0]), length);
+      configSubSetId, paramId, reinterpret_cast<uint8_t *>(&bytes[0]), length);
 }
 
 /*******************************************************************************
@@ -1028,15 +1028,15 @@ static void nativeNfcStExtensions_sendPropSetConfig(JNIEnv *e, jobject,
 **
 *******************************************************************************/
 static jbyteArray nativeNfcStExtensions_sendPropGetConfig(JNIEnv *e, jobject,
-                                                          jint subSetId,
-                                                          jint configId) {
+                                                          jint configSubSetId,
+                                                          jint paramId) {
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s: enter;", __func__);
 
   uint16_t recvBufferActualSize = 0;
   uint8_t recvBuffer[256];
 
   NfcStExtensions::getInstance().sendPropGetConfig(
-      subSetId, configId, recvBuffer, recvBufferActualSize);
+      configSubSetId, paramId, recvBuffer, recvBufferActualSize);
 
   jbyteArray result = e->NewByteArray(recvBufferActualSize);
   if (result != NULL) {

@@ -188,7 +188,7 @@ static void printf_buffer(const char *header, const uint8_t *buf,
   int i;
   value[0] = 0;
   for (i = 0; i < (int)buflen; i++) {
-    sprintf(value + 2 * i, "%02hhX ", buf[i]);
+    snprintf(value + 2 * i, sizeof(value) - (2 * i), "%02hhX ", buf[i]);
   }
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s%s", header, value);
 }
@@ -396,6 +396,9 @@ extern "C" int nfc_initiator_transceive_bytes(void *pnd, const uint8_t *pbtTx,
                   ret = NFC_EMFCAUTHFAIL;
                   break;
                 case 0xE0:  // mifare lib error
+                  ret = NFC_EMFCAUTHFAIL;
+                  break;
+                case 0xB1:  // RF protocol exception
                   ret = NFC_EMFCAUTHFAIL;
                   break;
                 case 0xB2:  // timeout

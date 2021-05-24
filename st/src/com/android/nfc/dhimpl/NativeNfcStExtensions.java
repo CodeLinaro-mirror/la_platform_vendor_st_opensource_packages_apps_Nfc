@@ -103,9 +103,9 @@ public class NativeNfcStExtensions {
 
     public native int getAvailableHciHostList(byte[] nfceeId, byte[] conInfo);
 
-    public native void sendPropSetConfig(int subSetId, int configId, byte[] param, int length);
+    public native void sendPropSetConfig(int configSubSetId, int paramId, byte[] param, int length);
 
-    public native byte[] sendPropGetConfig(int subSetId, int configId);
+    public native byte[] sendPropGetConfig(int configSubSetId, int paramId);
 
     public native byte[] sendPropTestCmd(int OID, int subCode, byte[] paramTx, int lengthTx);
 
