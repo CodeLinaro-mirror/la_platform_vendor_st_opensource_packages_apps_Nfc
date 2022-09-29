@@ -12,6 +12,8 @@ cc_library_shared {
     srcs: ["*.cpp"],
 
     shared_libs: [
+        // KEYSTONE(I417d2fa68967c01a8e6720b8e126c3f72fda5b58,b/243162356)
+        "libicu",
         "libandroidicu",
         "libnativehelper",
         "libcutils",
@@ -21,7 +23,6 @@ cc_library_shared {
         "libchrome",
         "libbase",
         "libdl",
-        "libnfc_st_dta_jni",
     ],
 
     static_libs: [	"libxml2",
