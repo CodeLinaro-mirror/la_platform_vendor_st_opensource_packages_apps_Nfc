@@ -12,8 +12,7 @@ cc_library_shared {
     srcs: ["*.cpp"],
 
     shared_libs: [
-        // KEYSTONE(I417d2fa68967c01a8e6720b8e126c3f72fda5b58,b/243162356)
-        "libicu",
+	"libicu",
         "libandroidicu",
         "libnativehelper",
         "libcutils",
