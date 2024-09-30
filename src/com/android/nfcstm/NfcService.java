@@ -2986,12 +2986,12 @@ public class NfcService implements DeviceHostListener, ForegroundUtils.Callback 
         }
 
         @Override
-        public void updateDiscoveryTechnology(IBinder binder, int pollTech, int listenTech)
+        public void updateDiscoveryTechnology(IBinder binder, int pollTech, int listenTech, String packageName)
                 throws RemoteException {
         }
 
         @Override
-        public void setReaderMode(IBinder binder, IAppCallback callback, int flags, Bundle extras)
+        public void setReaderMode(IBinder binder, IAppCallback callback, int flags, Bundle extras, String packageName)
                 throws RemoteException {
             if (DBG) Log.d(TAG, "setReaderMode() flags:" + flags);
 
@@ -3024,7 +3024,6 @@ public class NfcService implements DeviceHostListener, ForegroundUtils.Callback 
             int callingUid = Binder.getCallingUid();
             int callingPid = Binder.getCallingPid();
             // Allow non-foreground callers with system uid or systemui
-            String packageName = getPackageNameFromUid(callingUid);
             if (packageName != null) {
                 privilegedCaller =
                         (callingUid == Process.SYSTEM_UID || packageName.equals(SYSTEM_UI));
