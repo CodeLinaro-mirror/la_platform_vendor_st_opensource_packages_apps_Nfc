@@ -968,15 +968,16 @@ public class CardEmulationManager
         }
 
         @Override
-        public boolean overrideRoutingTable(int userHandle, String protocol, String technology) {
+        public void overrideRoutingTable(int userHandle, String protocol, String technology, Stirng
+		     pkg){
             // TODO Implement me
-                return false;
+                return;
         }
 
         @Override
-        public boolean recoverRoutingTable(int userHandle) {
+        public void recoverRoutingTable(int userHandle) {
         // TODO Implement me
-            return false;
+            return;
         }
     }
 
