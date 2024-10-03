@@ -968,8 +968,7 @@ public class CardEmulationManager
         }
 
         @Override
-        public void overrideRoutingTable(int userHandle, String protocol, String technology, Stirng
-		     pkg){
+        public void overrideRoutingTable(int userHandle, String protocol, String technology, String pkg){
             // TODO Implement me
                 return;
         }
