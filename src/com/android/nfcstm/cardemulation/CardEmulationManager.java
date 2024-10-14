@@ -1096,6 +1096,11 @@ public class CardEmulationManager
         }
 
         @Override
+        public boolean isEuiccSupported() {
+            return false;
+        }
+
+	@Override
         public boolean isDefaultPaymentRegistered() throws RemoteException {
             if (mWalletRoleObserver.isWalletRoleFeatureEnabled()) {
                 int callingUserId = Binder.getCallingUserHandle().getIdentifier();
@@ -1130,7 +1135,7 @@ public class CardEmulationManager
             if (!mForegroundUtils.registerUidToBackgroundCallback(
                     mForegroundCallback, callingUid)) {
                 Log.e(TAG, "overrideRoutingTable() - Caller is not in foreground.");
-                return false;
+                return;
             }
             mForegroundUid = callingUid;
 
@@ -1150,7 +1155,7 @@ public class CardEmulationManager
             mAidCache.onRoutingOverridedOrRecovered();
             NfcService.getInstance().commitRouting();
 
-            return true;
+            return;
         }
 
         @Override
@@ -1159,7 +1164,7 @@ public class CardEmulationManager
 
             if (!mForegroundUtils.isInForeground(Binder.getCallingUid())) {
                 if (DBG) Log.d(TAG, "recoverRoutingTable() - not in foreground.");
-                return false;
+                return;
             }
             mForegroundUid = Process.INVALID_UID;
 
@@ -1167,7 +1172,7 @@ public class CardEmulationManager
             mAidCache.onRoutingOverridedOrRecovered();
             //            NfcService.getInstance().commitRouting();
 
-            return true;
+            return;
         }
     }
 

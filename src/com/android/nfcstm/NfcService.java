@@ -2710,7 +2710,12 @@ public class NfcService implements DeviceHostListener, ForegroundUtils.Callback 
             return null;
         }
 
-        @Override
+       @Override
+        public void notifyTestHceData(int technology, byte[] data) {
+            onHostCardEmulationData(technology, data);
+        }
+
+	@Override
         public boolean isObserveModeSupported() {
             if (!isNfcEnabled()) {
                 Log.e(
@@ -3045,7 +3050,7 @@ public class NfcService implements DeviceHostListener, ForegroundUtils.Callback 
             boolean privilegedCaller =
                     isPrivileged(callingUid) || NfcPermissions.checkAdminPermissions(mContext);
             // Allow non-foreground callers with system uid or systemui
-            String packageName = getPackageNameFromUid(callingUid);
+            packageName = getPackageNameFromUid(callingUid);
             if (packageName != null) {
                 privilegedCaller |= packageName.equals(SYSTEM_UI);
             }
@@ -3476,21 +3481,11 @@ public class NfcService implements DeviceHostListener, ForegroundUtils.Callback 
         }
 
         @Override
-        public boolean setControllerAlwaysOn(boolean value) throws RemoteException {
-            if (DBG) Log.d(TAG, "setControllerAlwaysOn() - value:" + value);
-            NfcPermissions.enforceSetControllerAlwaysOnPermissions(mContext);
-            if (!mIsAlwaysOnSupported) {
-                return false;
-            }
-            if (value) {
-                new EnableDisableTask().execute(TASK_ENABLE_ALWAYS_ON);
-            } else {
-                new EnableDisableTask().execute(TASK_DISABLE_ALWAYS_ON);
-            }
-            return true;
-        }
+        public void setControllerAlwaysOn(int mode) throws RemoteException {
+               // TODO Implement me
+       }
 
-        @Override
+	@Override
         public boolean isControllerAlwaysOn() throws RemoteException {
             NfcPermissions.enforceSetControllerAlwaysOnPermissions(mContext);
             return mIsAlwaysOnSupported && mAlwaysOnState == NfcAdapter.STATE_ON;
@@ -4484,8 +4479,9 @@ public class NfcService implements DeviceHostListener, ForegroundUtils.Callback 
 
             // Restart from configuration and clean bits as needed
             mDiscListenMask = DEFAULT_LISTEN_TECH;
-
-            if (muteA) {
+            int callingUid = Binder.getCallingUid();
+            String packageName = getPackageNameFromUid(callingUid);
+	    if (muteA) {
                 mDiscListenMask &= ~NfcAdapter.FLAG_READER_NFC_A;
             }
             if (muteB) {
@@ -4498,13 +4494,24 @@ public class NfcService implements DeviceHostListener, ForegroundUtils.Callback 
                 mNfcAdapter.updateDiscoveryTechnology(
                         new Binder(),
                         mDiscPollMask,
-                        (mDiscListenMask | NfcAdapter.FLAG_SET_DEFAULT_TECH));
+                        (mDiscListenMask | NfcAdapter.FLAG_SET_DEFAULT_TECH),packageName);
             } catch (RemoteException e) {
                 Log.e(TAG, "setMuteTech() - e: " + e.toString());
             }
             return true;
         }
 
+        private String getPackageNameFromUid(int uid) {
+            PackageManager packageManager = mContext.getPackageManager();
+            if (packageManager != null) {
+                String[] packageName = packageManager.getPackagesForUid(uid);
+                if (packageName != null && packageName.length > 0) {
+                    return packageName[0];
+                }
+            }
+            return null;
+        }
+	
         public boolean setObserverMode(boolean enable) {
             if (isNfcEnabled() == false) {
                 Log.e(TAG, "NFC is not enabled, ignore");
