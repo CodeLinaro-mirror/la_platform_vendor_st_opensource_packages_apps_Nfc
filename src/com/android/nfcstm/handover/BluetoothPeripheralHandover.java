@@ -487,7 +487,7 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
                 nextStepConnect();
             } else if (bond == BluetoothDevice.BOND_NONE) {
                 int reason =
-                        intent.getIntExtra(BluetoothDevice.EXTRA_REASON, BluetoothAdapter.ERROR);
+                        intent.getIntExtra(BluetoothDevice.EXTRA_UNBOND_REASON, BluetoothAdapter.ERROR);
                 if (mRetryCount < MAX_RETRY_COUNT
                         && reason != BluetoothDevice.UNBOND_REASON_AUTH_FAILED) {
                     sendRetryMessage(RETRY_PAIRING_WAIT_TIME_MS);
