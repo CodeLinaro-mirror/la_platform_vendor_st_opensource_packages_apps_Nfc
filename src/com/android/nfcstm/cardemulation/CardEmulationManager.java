@@ -43,6 +43,7 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageManager.NameNotFoundException;
 import android.nfc.Constants;
+import android.nfc.INfcEventListener;
 import android.nfc.INfcCardEmulation;
 import android.nfc.INfcFCardEmulation;
 import android.nfc.NfcAdapter;
@@ -1098,6 +1099,15 @@ public class CardEmulationManager
         @Override
         public boolean isEuiccSupported() {
             return false;
+        }
+
+        @Override
+        public void registerNfcEventListener(INfcEventListener listener) {
+        }
+
+        @Override
+        public void unregisterNfcEventListener(
+                INfcEventListener listener) {
         }
 
 	@Override
