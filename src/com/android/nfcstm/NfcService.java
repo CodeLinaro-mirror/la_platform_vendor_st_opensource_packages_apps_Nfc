@@ -2642,6 +2642,15 @@ public class NfcService implements DeviceHostListener, ForegroundUtils.Callback 
             return List.of();
         }
 
+        @Override
+        public int commitRouting() throws RemoteException {
+            if (DBG) Log.i(TAG, "commitRouting");
+            NfcPermissions.enforceAdminPermissions(mContext);
+            // Incompatible type: mDeviceHost.commitRouting()
+            // return mDeviceHost.commitRouting();
+            return -1;
+        }
+
 	@Override
         public boolean enable(String pkg) throws RemoteException {
             boolean isDeviceOrProfileOwner = isDeviceOrProfileOwner(Binder.getCallingUid(), pkg);

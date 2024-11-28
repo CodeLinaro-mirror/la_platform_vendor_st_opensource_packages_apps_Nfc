@@ -34,6 +34,9 @@
  */
 package com.android.nfcstm.cardemulation;
 
+import static android.nfc.cardemulation.CardEmulation.SET_SERVICE_ENABLED_STATUS_FAILURE_FEATURE_UNSUPPORTED;
+
+import android.annotation.TargetApi;
 import android.annotation.FlaggedApi;
 import android.app.ActivityManager;
 import android.app.role.RoleManager;
@@ -1087,10 +1090,11 @@ public class CardEmulationManager
         }
 
         @Override
-        public boolean setServiceEnabledForCategoryOther(
-                int userId, ComponentName app, boolean status) throws RemoteException {
+        public int setServiceEnabledForCategoryOther(int userId,
+                ComponentName app, boolean status) throws RemoteException {
+            // commented out because enable_service_for_category_other not found
             if (!mContext.getResources().getBoolean(R.bool.enable_service_for_category_other))
-                return false;
+                return SET_SERVICE_ENABLED_STATUS_FAILURE_FEATURE_UNSUPPORTED;
             NfcPermissions.enforceUserPermissions(mContext);
 
             return mServiceCache.registerOtherForService(userId, app, status);
