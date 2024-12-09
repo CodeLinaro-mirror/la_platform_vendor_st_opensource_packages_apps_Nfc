@@ -55,6 +55,7 @@ import android.nfc.cardemulation.ApduServiceInfo;
 import android.nfc.cardemulation.CardEmulation;
 import android.nfc.cardemulation.NfcFServiceInfo;
 import android.nfc.cardemulation.PollingFrame;
+import android.telephony.SubscriptionManager;
 import android.os.Binder;
 import android.os.Looper;
 import android.os.PowerManager;
@@ -1106,6 +1107,18 @@ public class CardEmulationManager
         }
 
         @Override
+        public int setDefaultNfcSubscriptionId(int subscriptionId, String pkgName) {
+            // TODO Implement me
+            return CardEmulation.SET_SUBSCRIPTION_ID_STATUS_FAILED_INVALID_SUBSCRIPTION_ID;
+        }
+
+        @Override
+        public int getDefaultNfcSubscriptionId(String pkgName) {
+            // TODO Implement me
+            return SubscriptionManager.INVALID_SUBSCRIPTION_ID;
+        }
+
+	@Override
         public void registerNfcEventListener(INfcEventListener listener) {
         }
 
