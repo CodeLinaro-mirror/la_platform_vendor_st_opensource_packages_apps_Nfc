@@ -34,6 +34,9 @@
  */
 package com.android.nfcstm.cardemulation;
 
+import static android.nfc.cardemulation.CardEmulation.SET_SERVICE_ENABLED_STATUS_FAILURE_FEATURE_UNSUPPORTED;
+
+import android.annotation.TargetApi;
 import android.annotation.FlaggedApi;
 import android.app.ActivityManager;
 import android.app.role.RoleManager;
@@ -43,6 +46,7 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageManager.NameNotFoundException;
 import android.nfc.Constants;
+import android.nfc.INfcEventListener;
 import android.nfc.INfcCardEmulation;
 import android.nfc.INfcFCardEmulation;
 import android.nfc.NfcAdapter;
@@ -51,6 +55,7 @@ import android.nfc.cardemulation.ApduServiceInfo;
 import android.nfc.cardemulation.CardEmulation;
 import android.nfc.cardemulation.NfcFServiceInfo;
 import android.nfc.cardemulation.PollingFrame;
+import android.telephony.SubscriptionManager;
 import android.os.Binder;
 import android.os.Looper;
 import android.os.PowerManager;
@@ -1086,10 +1091,11 @@ public class CardEmulationManager
         }
 
         @Override
-        public boolean setServiceEnabledForCategoryOther(
-                int userId, ComponentName app, boolean status) throws RemoteException {
+        public int setServiceEnabledForCategoryOther(int userId,
+                ComponentName app, boolean status) throws RemoteException {
+            // commented out because enable_service_for_category_other not found
             if (!mContext.getResources().getBoolean(R.bool.enable_service_for_category_other))
-                return false;
+                return SET_SERVICE_ENABLED_STATUS_FAILURE_FEATURE_UNSUPPORTED;
             NfcPermissions.enforceUserPermissions(mContext);
 
             return mServiceCache.registerOtherForService(userId, app, status);
@@ -1098,6 +1104,27 @@ public class CardEmulationManager
         @Override
         public boolean isEuiccSupported() {
             return false;
+        }
+
+        @Override
+        public int setDefaultNfcSubscriptionId(int subscriptionId, String pkgName) {
+            // TODO Implement me
+            return CardEmulation.SET_SUBSCRIPTION_ID_STATUS_FAILED_INVALID_SUBSCRIPTION_ID;
+        }
+
+        @Override
+        public int getDefaultNfcSubscriptionId(String pkgName) {
+            // TODO Implement me
+            return SubscriptionManager.INVALID_SUBSCRIPTION_ID;
+        }
+
+	@Override
+        public void registerNfcEventListener(INfcEventListener listener) {
+        }
+
+        @Override
+        public void unregisterNfcEventListener(
+                INfcEventListener listener) {
         }
 
 	@Override
