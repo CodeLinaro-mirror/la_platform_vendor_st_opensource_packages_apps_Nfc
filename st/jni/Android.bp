@@ -45,6 +45,7 @@ cc_library_shared {
         "server_configurable_flags",
         "libxml2",
         "libstnfc_jni",
+        "libaconfig_storage_read_api_cc",
     ],
     //  export_static_lib_headers:
     //   [
