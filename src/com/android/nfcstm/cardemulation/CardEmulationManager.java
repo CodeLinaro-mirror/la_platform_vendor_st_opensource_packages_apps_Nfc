@@ -46,7 +46,7 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageManager.NameNotFoundException;
 import android.nfc.Constants;
-import android.nfc.INfcEventListener;
+import android.nfc.INfcEventCallback;
 import android.nfc.INfcCardEmulation;
 import android.nfc.INfcFCardEmulation;
 import android.nfc.NfcAdapter;
@@ -1119,12 +1119,12 @@ public class CardEmulationManager
         }
 
 	@Override
-        public void registerNfcEventListener(INfcEventListener listener) {
+	public void registerNfcEventCallback(INfcEventCallback listener) {
         }
 
         @Override
-        public void unregisterNfcEventListener(
-                INfcEventListener listener) {
+	public void unregisterNfcEventCallback(
+                INfcEventCallback listener) {
         }
 
 	@Override
