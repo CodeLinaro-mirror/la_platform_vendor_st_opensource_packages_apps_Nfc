@@ -574,7 +574,7 @@ public class StNativeNfcManager implements StDeviceHost {
                 observeModeStatsd,
                 proprietaryCaps.isPollingFrameNotificationSupported(),
                 proprietaryCaps.isPowerSavingModeSupported(),
-                proprietaryCaps.isAutotransactPollingLoopFilterSupported());
+                proprietaryCaps.isAutotransactPollingLoopFilterSupported(), 0);
     }
 
     private void notifyDefaultRoutesSet(
