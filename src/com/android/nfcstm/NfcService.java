@@ -3520,8 +3520,18 @@ public class NfcService implements DeviceHostListener, ForegroundUtils.Callback 
 
         @Override
         public void setControllerAlwaysOn(int mode) throws RemoteException {
-               // TODO Implement me
-       }
+            NfcPermissions.enforceSetControllerAlwaysOnPermissions(mContext);
+            if (!mIsAlwaysOnSupported) {
+                throw new UnsupportedOperationException("isControllerAlwaysOn not supported");
+            }
+            if (mode != NfcOemExtension.DISABLE) {
+                /* AsyncTask params */
+                Integer[] paramIntegers = {TASK_ENABLE_ALWAYS_ON, mode};
+                new EnableDisableTask().execute(paramIntegers);
+            } else {
+                new EnableDisableTask().execute(TASK_DISABLE_ALWAYS_ON);
+            }
+	}
 
 	@Override
         public boolean isControllerAlwaysOn() throws RemoteException {
