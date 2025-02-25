@@ -97,7 +97,7 @@ cc_library_static {
     stl: "libc++_static",
     apex_available: [
         "//apex_available:platform",
-        "com.android.nfcstmservices",
+        //  "com.android.nfcstmservices",
     ],
     required: [
         // Provide a default libnfc-nci.conf in /system/etc for devices that

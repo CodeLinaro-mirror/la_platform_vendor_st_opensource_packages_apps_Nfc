@@ -61,7 +61,7 @@ cc_library_shared {
     stl: "libc++_static",
     apex_available: [
         "//apex_available:platform",
-        "com.android.nfcstmservices",
+        //  "com.android.nfcstmservices",
     ],
 
     proprietary: false,
