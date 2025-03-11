@@ -31,7 +31,7 @@ java_aconfig_library {
     min_sdk_version: "33",
     apex_available: [
         "//apex_available:platform",
-        "com.android.nfcstmservices",
+        //  "com.android.nfcstmservices",
     ],
 }
 
@@ -51,6 +51,6 @@ java_library {
     ],
     apex_available: [
         "//apex_available:platform",
-        "com.android.nfcstmservices",
+        //  "com.android.nfcstmservices",
     ],
 }
