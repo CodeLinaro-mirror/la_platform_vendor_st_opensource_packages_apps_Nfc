@@ -2746,6 +2746,11 @@ public class NfcService implements DeviceHostListener, ForegroundUtils.Callback 
             onHostCardEmulationData(technology, data);
         }
 
+        @Override
+        public boolean isReaderModeAnnotationSupported() {
+            return false;
+        }
+
 	@Override
         public boolean isObserveModeSupported() {
             if (!isNfcEnabled()) {
